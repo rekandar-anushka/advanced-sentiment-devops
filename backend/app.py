@@ -1,13 +1,10 @@
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 from prometheus_client import Counter, Histogram, Gauge
 
-import torch
-import torch.nn.functional as F
 import json
 
 from database import get_db_connection
@@ -20,7 +17,10 @@ app = FastAPI(
 )
 
 
-# CORS configuration
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -46,20 +46,17 @@ prediction_confidence = Histogram(
     buckets=[10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100]
 )
 
-# Latest prediction confidence
 model_last_confidence = Gauge(
     "model_last_prediction_confidence_percent",
     "Confidence percentage of the latest prediction"
 )
 
-# Historical sentiment counts
 sentiment_history = Gauge(
     "sentiment_predictions_history",
     "Total historical predictions stored in MySQL",
     ["sentiment"]
 )
 
-# Historical average confidence
 average_confidence_history = Gauge(
     "sentiment_average_confidence_history",
     "Average confidence of all historical predictions"
@@ -136,24 +133,40 @@ def refresh_sentiment_metrics():
 
 
 # ==========================================
-# LOAD DISTILBERT MODEL
+# LOAD DISTILBERT MODEL LAZILY
 # ==========================================
 
 MODEL_PATH = "models/distilbert-sentiment-balanced"
 
-print("Loading sentiment model...")
+tokenizer = None
+model = None
 
-tokenizer = AutoTokenizer.from_pretrained(
-    "distilbert-base-uncased"
-)
 
-model = AutoModelForSequenceClassification.from_pretrained(
-    MODEL_PATH
-)
+def load_model():
 
-model.eval()
+    global tokenizer, model
 
-print("Sentiment model loaded successfully!")
+    if tokenizer is None or model is None:
+
+        # Heavy libraries are imported only when a prediction is requested
+        from transformers import (
+            AutoTokenizer,
+            AutoModelForSequenceClassification
+        )
+
+        print("Loading sentiment model...")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            "distilbert-base-uncased"
+        )
+
+        model = AutoModelForSequenceClassification.from_pretrained(
+            MODEL_PATH
+        )
+
+        model.eval()
+
+        print("Sentiment model loaded successfully!")
 
 
 # ==========================================
@@ -206,6 +219,13 @@ def predict(request: ReviewRequest):
             status_code=400,
             detail="Review text cannot be empty"
         )
+
+    # Load model only when prediction is requested
+    load_model()
+
+    # Import PyTorch only when prediction is requested
+    import torch
+    import torch.nn.functional as F
 
     inputs = tokenizer(
         text,
@@ -277,12 +297,10 @@ def predict(request: ReviewRequest):
             sentiment=sentiment
         ).inc()
 
-        # Record confidence in histogram
         prediction_confidence.observe(
             confidence_percentage
         )
 
-        # Record latest prediction confidence
         model_last_confidence.set(
             confidence_percentage
         )
