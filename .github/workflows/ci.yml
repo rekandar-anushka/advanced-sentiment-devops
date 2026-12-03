@@ -54,13 +54,16 @@ jobs:
         with:
           python-version: "3.13"
 
+      
       - name: Install backend test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi==0.124.4 starlette==0.50.0
-          pip install pytest httpx
-          pip install mysql-connector-python python-dotenv
-          pip install prometheus-fastapi-instrumentator prometheus-client
+          pip install fastapi==0.124.4 starlette==0.50.0 pytest httpx mysql-connector-python python-dotenv prometheus-fastapi-instrumentator prometheus-client
+
+      - name: Verify dependency versions
+        run: |
+          python -c "import fastapi, starlette; print('FastAPI:', fastapi.__version__); print('Starlette:', starlette.__version__)"
+
 
       - name: Check Python syntax
         run: python -m compileall -q backend
